@@ -6,12 +6,17 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from ..firebase_auth import get_current_user
 from ..services.token_storage import get_user_github_token
-from ..services.github_service import parse_repo_url, check_repo_visibility, check_repo_with_token
+from ..services.github_service import (
+    parse_repo_url,
+    check_repo_visibility,
+    check_repo_with_token,
+    list_repo_branches,
+)
 from ..ingestion.service import clone_repo, get_repo_files, get_repo_structure, cleanup_repo
 from ..security.report import build_security_report
 from ..services.summarizer_service import generate_summary
@@ -83,9 +88,17 @@ async def _store_analysis_background(owner, repo, job_id, files, result, graph) 
 
 class SummarizeRequest(BaseModel):
     repo_url: str
+    branch: str | None = None
 
 
-async def _run_summarize_job(job_id: str, repo_url: str, owner: str, repo: str, token: str | None) -> dict:
+async def _run_summarize_job(
+    job_id: str,
+    repo_url: str,
+    owner: str,
+    repo: str,
+    token: str | None,
+    branch: str | None = None,
+) -> dict:
     """
     The actual heavy work: clone, walk, build graph, summarize, clean up.
 
@@ -102,7 +115,7 @@ async def _run_summarize_job(job_id: str, repo_url: str, owner: str, repo: str, 
         # a worker thread so it doesn't freeze the event loop for other
         # requests while the clone runs.
         with _timed("repo clone", timings):
-            repo_path = await asyncio.to_thread(clone_repo, repo_url, token)
+            repo_path = await asyncio.to_thread(clone_repo, repo_url, token, branch)
 
         graph_output_path = GRAPH_OUTPUT_DIR / f"{job_id}.json"
 
@@ -182,6 +195,8 @@ async def _run_summarize_job(job_id: str, repo_url: str, owner: str, repo: str, 
         )
         result["structure"] = repo_structure or result.get("structure", "")
         result["security"] = security
+        if branch:
+            result["branch"] = branch
 
         # Automatic post-job step, not a separate endpoint the user has to
         # call — fired in the background (see _store_analysis_background)
@@ -194,6 +209,21 @@ async def _run_summarize_job(job_id: str, repo_url: str, owner: str, repo: str, 
         _log_timing_breakdown(job_id, timings)
         if repo_path:
             cleanup_repo(repo_path)
+
+
+@router.get("/branches")
+async def get_repo_branches(
+    repo_url: str = Query(...),
+    user: dict = Depends(get_current_user),
+):
+    """Return available branches and default branch for a GitHub repository."""
+    try:
+        owner, repo = parse_repo_url(repo_url)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    token, _, connected = get_user_github_token(user["uid"])
+    return await list_repo_branches(owner, repo, token if connected else None)
 
 
 @router.post("/summarize")
@@ -247,7 +277,7 @@ async def summarize_repo(
                 "message": "Your GitHub account doesn't have access to this repository.",
             }
 
-    job_id = job_queue.submit(_run_summarize_job, body.repo_url, owner, repo, token)
+    job_id = job_queue.submit(_run_summarize_job, body.repo_url, owner, repo, token, body.branch)
     return {"job_id": job_id, "status": JobStatus.PENDING.value}
 
 

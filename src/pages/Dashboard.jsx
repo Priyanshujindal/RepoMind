@@ -1,9 +1,9 @@
 import { useState, useCallback, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { summarizeRepo, connectGithub, checkGithubStatus } from '../services/api';
+import { summarizeRepo, getRepoBranches, analyzeDiff, connectGithub, checkGithubStatus } from '../services/api';
 import { saveAnalysis } from '../services/history';
+import { exportAsMarkdown, exportAsJson, exportAsPdf } from '../utils/exportReport';
 import FileExplorer from '../components/FileExplorer';
 import GraphExplorer from '../components/GraphExplorer';
 import ChatPanel from '../components/ChatPanel';
@@ -28,8 +28,12 @@ export default function Dashboard() {
   const navigate = useNavigate();
 
   const [repoUrl, setRepoUrl] = useState('');
+  const [branches, setBranches] = useState([]);
+  const [selectedBranch, setSelectedBranch] = useState('');
+  const [branchesLoading, setBranchesLoading] = useState(false);
   const [status, setStatus] = useState('idle');
   const [summary, setSummary] = useState(null);
+  const [diffResult, setDiffResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [loadingMsg, setLoadingMsg] = useState('');
   const [githubConnected, setGithubConnected] = useState(false);
@@ -102,6 +106,7 @@ export default function Dashboard() {
         file_tree: cached.fileTree || [],
         structure: cached.structure || '',
         job_id: cached.jobId || '',
+        branch: cached.branch || '',
       };
 
       setSummary(mappedSummary);
@@ -117,19 +122,93 @@ export default function Dashboard() {
     navigate('/login');
   }
 
-  const handleAnalyze = useCallback(async (urlOverride) => {
+  useEffect(() => {
+    const trimmed = repoUrl.trim();
+    const isDiffUrl = /github\.com\/[^/]+\/[^/]+\/(pull\/\d+|commit\/[0-9a-f]{7,40})/i.test(trimmed);
+    if (isDiffUrl || !/github\.com\/[^/]+\/[^/]+/i.test(trimmed)) {
+      setBranches([]);
+      setSelectedBranch('');
+      return;
+    }
+
+    let cancelled = false;
+    setBranchesLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const data = await getRepoBranches(trimmed);
+        if (cancelled) return;
+        const list = data?.branches || [];
+        setBranches(list);
+        setSelectedBranch((prev) => (prev && list.includes(prev) ? prev : data?.default_branch || list[0] || ''));
+      } catch {
+        if (!cancelled) {
+          setBranches([]);
+          setSelectedBranch('');
+        }
+      } finally {
+        if (!cancelled) setBranchesLoading(false);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [repoUrl]);
+
+  // Ensure branches are populated when viewing a summary (e.g. from History or fast Analyze click)
+  useEffect(() => {
+    if (status !== 'success' || !summary) return;
+    const summaryUrl = summary.repoUrl || (summary.owner && summary.repo ? `https://github.com/${summary.owner}/${summary.repo}` : '');
+    if (!summaryUrl || branches.length > 0) return;
+
+    let cancelled = false;
+    setBranchesLoading(true);
+    getRepoBranches(summaryUrl)
+      .then((data) => {
+        if (cancelled) return;
+        const list = data?.branches || [];
+        setBranches(list);
+        setSelectedBranch(summary.branch || data?.default_branch || list[0] || '');
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setBranchesLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [status, summary, branches.length]);
+
+  const handleAnalyze = useCallback(async (urlOverride, branchOverride) => {
     const url = urlOverride || repoUrl;
     if (!url.trim()) return;
+    const branchToUse = branchOverride !== undefined ? branchOverride : selectedBranch;
+    const isDiffUrl = /github\.com\/[^/]+\/[^/]+\/(pull\/\d+|commit\/[0-9a-f]{7,40})/i.test(url);
 
     setStatus('loading');
-    setLoadingMsg('Checking repository access...');
+    setLoadingMsg(isDiffUrl ? 'Fetching PR / Commit diff...' : 'Checking repository access...');
     setSummary(null);
+    setDiffResult(null);
     setErrorMsg('');
     setIsHistoryMode(false);
 
     try {
-      setLoadingMsg('Cloning and analyzing repository...');
-      const result = await summarizeRepo(url);
+      if (isDiffUrl) {
+        setLoadingMsg('Analyzing diff and scanning for risks...');
+        const diff = await analyzeDiff(url);
+        setDiffResult(diff);
+        setStatus('diff');
+        return;
+      }
+
+      setLoadingMsg(
+        branchToUse
+          ? `Cloning and analyzing branch "${branchToUse}"...`
+          : 'Cloning and analyzing repository...'
+      );
+      const result = await summarizeRepo(url, undefined, branchToUse || null);
 
       if (result.error === 'private_repo') {
         setStatus('private_repo');
@@ -161,7 +240,7 @@ export default function Dashboard() {
       setStatus('error');
       setErrorMsg(err.message || 'Something went wrong. Please try again.');
     }
-  }, [repoUrl, user]);
+  }, [repoUrl, selectedBranch, user]);
 
   async function handleConnectGithub() {
     try {
@@ -206,22 +285,19 @@ export default function Dashboard() {
       />
       <div className="dashboard">
       <nav className="dashboard-nav">
-        <Logo size="sm" />
+        <div style={{ cursor: 'pointer' }} onClick={() => navigate('/dashboard')}>
+          <Logo size="sm" />
+        </div>
 
         <div className="dashboard-user">
-          <button
-            className="btn btn-sm btn-secondary"
-            onClick={() => navigate('/about')}
-            style={{ marginRight: 'var(--space-sm)' }}
-          >
-            About
+          <button className="nav-pill active" onClick={() => navigate('/dashboard')}>
+            Dashboard
           </button>
-          <button
-            className="btn btn-sm btn-secondary"
-            onClick={() => navigate('/history')}
-            style={{ marginRight: 'var(--space-sm)' }}
-          >
+          <button className="nav-pill" onClick={() => navigate('/history')}>
             History
+          </button>
+          <button className="nav-pill" onClick={() => navigate('/about')}>
+            About
           </button>
           {githubConnected ? (
             <div className="github-badge clickable-file-card" onClick={() => setShowConnectModal(true)}>
@@ -263,16 +339,11 @@ export default function Dashboard() {
 
       <div className="dashboard-content">
         <div className="dashboard-main">
-          {status !== 'success' && (
-            <motion.div
-              className="repo-input-section"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            >
+          {status !== 'success' && status !== 'diff' && (
+            <div className="repo-input-section">
               <div className="repo-input-header">
                 <h1>Analyze a repository</h1>
-                <p>Paste a GitHub URL to get a structured breakdown of any public or private codebase</p>
+                <p>Paste a GitHub repository, Pull Request, or Commit URL for an instant AI breakdown</p>
               </div>
               <form onSubmit={handleSubmit} className="repo-input-form">
                 <div className="repo-input-wrapper">
@@ -281,20 +352,40 @@ export default function Dashboard() {
                     id="repo-url-input"
                     type="url"
                     className="repo-input"
-                    placeholder="https://github.com/owner/repo"
+                    placeholder="https://github.com/owner/repo (or /pull/123, /commit/...)"
                     value={repoUrl}
                     onChange={(e) => setRepoUrl(e.target.value)}
                     disabled={status === 'loading'}
                     required
                   />
                 </div>
-                <motion.button
+                {(branches.length > 0 || branchesLoading) && (
+                  <div className="branch-select-wrap" title="Select branch to analyze">
+                    <IconGitBranch />
+                    <select
+                      className="branch-select"
+                      value={selectedBranch}
+                      onChange={(e) => setSelectedBranch(e.target.value)}
+                      disabled={status === 'loading' || branchesLoading}
+                      aria-label="Select repository branch"
+                    >
+                      {branchesLoading ? (
+                        <option value="">Loading branches...</option>
+                      ) : (
+                        branches.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                )}
+                <button
                   type="submit"
                   className="btn btn-primary btn-analyze"
                   disabled={status === 'loading' || !repoUrl.trim()}
                   id="analyze-btn"
-                  whileHover={{ scale: status === 'loading' || !repoUrl.trim() ? 1 : 1.02 }}
-                  whileTap={{ scale: status === 'loading' || !repoUrl.trim() ? 1 : 0.97 }}
                 >
                   {status === 'loading' ? (
                     <>
@@ -304,9 +395,27 @@ export default function Dashboard() {
                   ) : (
                     <span>Analyze</span>
                   )}
-                </motion.button>
+                </button>
               </form>
-            </motion.div>
+              <div className="repo-examples">
+                <span className="repo-examples-label">Try:</span>
+                {['expressjs/express', 'tiangolo/fastapi', 'vitejs/vite', 'facebook/react'].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    className="repo-example-chip"
+                    disabled={status === 'loading'}
+                    onClick={() => {
+                      const url = `https://github.com/${sample}`;
+                      setRepoUrl(url);
+                      handleAnalyze(url, '');
+                    }}
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           {status === 'loading' && (
@@ -347,6 +456,96 @@ export default function Dashboard() {
             </div>
           )}
 
+          {status === 'diff' && diffResult && (
+            <div className="repo-summary">
+              <div className="repo-summary-header">
+                <div>
+                  <div className="repo-title-badge">
+                    <IconGitBranch />
+                    <span>
+                      {diffResult.owner}/{diffResult.repo} · {diffResult.kind === 'pr' ? `PR #${diffResult.ref}` : diffResult.ref.slice(0, 7)}
+                    </span>
+                  </div>
+                  <h1>{diffResult.title}</h1>
+                  <p className="repo-summary-meta">
+                    by <strong>{diffResult.author}</strong> · {diffResult.stats.files_changed} files changed (
+                    <span className="diff-stat-add">+{diffResult.stats.additions}</span>{' '}
+                    <span className="diff-stat-del">-{diffResult.stats.deletions}</span>)
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                  <a
+                    href={diffResult.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-sm"
+                  >
+                    Open on GitHub
+                  </a>
+                  <button
+                    className="btn btn-secondary btn-new-analysis"
+                    onClick={() => {
+                      setDiffResult(null);
+                      setStatus('idle');
+                    }}
+                  >
+                    Analyze Another
+                  </button>
+                </div>
+              </div>
+
+              <div className="summary-section">
+                <h2><IconSparkles /> Diff Summary</h2>
+                <p className="summary-text">{diffResult.summary}</p>
+              </div>
+
+              {diffResult.risks?.length > 0 && (
+                <div className="summary-section">
+                  <h2><IconAlert /> Review Notes &amp; Risks</h2>
+                  <ul className="patterns-list">
+                    {diffResult.risks.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {diffResult.secret_alerts?.length > 0 && (
+                <div className="summary-section">
+                  <h2><IconLock /> Secret Alerts in Diff ({diffResult.secret_alerts.length})</h2>
+                  <div className="key-files-list">
+                    {diffResult.secret_alerts.map((s, i) => (
+                      <div key={i} className="key-file-item severity-high">
+                        <code className="key-file-path">🔴 {s.path}:{s.line}</code>
+                        <p className="key-file-desc">{s.kind} — <span className="font-mono">{s.matched_snippet_redacted}</span></p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="summary-section">
+                <h2><IconCode /> Changed Files ({diffResult.files?.length || 0})</h2>
+                <div className="key-files-list">
+                  {(diffResult.files || []).map((f, i) => (
+                    <details key={i} className="security-detail-group">
+                      <summary>
+                        <span className="font-mono">{f.filename}</span>{' '}
+                        <span className="diff-stat-add">+{f.additions}</span>{' '}
+                        <span className="diff-stat-del">-{f.deletions}</span> ({f.status})
+                      </summary>
+                      {f.patch ? (
+                        <pre className="diff-patch-pre">{f.patch}</pre>
+                      ) : (
+                        <p className="text-secondary text-sm" style={{ marginTop: 8 }}>Binary or large patch omitted.</p>
+                      )}
+                    </details>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {status === 'success' && summary && (
             <div className="repo-summary">
               {isHistoryMode && (
@@ -363,16 +562,68 @@ export default function Dashboard() {
 
               <div className="repo-summary-header">
                 <div>
+                  {(summary.owner || summary.repo) && (
+                    <div className="repo-title-badge">
+                      <IconGitBranch />
+                      <span>
+                        {summary.owner}/{summary.repo}
+                        {summary.branch ? ` · ${summary.branch}` : ''}
+                      </span>
+                    </div>
+                  )}
                   <h1>Repository Summary</h1>
                   <p className="repo-summary-meta">
                     {summary.files_analyzed} files analyzed
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: 'var(--space-sm)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-sm)' }}>
+                  {(branches.length > 0 || branchesLoading) && (
+                    <div className="branch-select-wrap" title="Switch branch to re-analyze">
+                      <IconGitBranch />
+                      <select
+                        className="branch-select"
+                        value={selectedBranch || summary.branch || ''}
+                        disabled={branchesLoading}
+                        aria-label="Switch repository branch"
+                        onChange={(e) => {
+                          const nextBranch = e.target.value;
+                          if (!nextBranch) return;
+                          setSelectedBranch(nextBranch);
+                          const targetUrl =
+                            summary.repoUrl ||
+                            repoUrl ||
+                            `https://github.com/${summary.owner}/${summary.repo}`;
+                          setRepoUrl(targetUrl);
+                          handleAnalyze(targetUrl, nextBranch);
+                        }}
+                      >
+                        {branchesLoading ? (
+                          <option value="">Loading branches...</option>
+                        ) : (
+                          branches.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  )}
+                  <div className="export-btn-group" title="Export analysis report">
+                    <button type="button" className="export-btn-item" onClick={() => exportAsMarkdown(summary)}>
+                      MD
+                    </button>
+                    <button type="button" className="export-btn-item" onClick={() => exportAsJson(summary)}>
+                      JSON
+                    </button>
+                    <button type="button" className="export-btn-item" onClick={() => exportAsPdf(summary)}>
+                      PDF
+                    </button>
+                  </div>
                   {isHistoryMode && (
                     <button
                       className="btn btn-primary"
-                      onClick={() => handleAnalyze(summary.repoUrl)}
+                      onClick={() => handleAnalyze(summary.repoUrl, selectedBranch)}
                       id="run-live-analysis-btn"
                     >
                       Run Live Analysis
@@ -387,21 +638,97 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {!isHistoryMode && summary.job_id && (
-                <div className="summary-section">
+              {(() => {
+                const securityCount = summary.security
+                  ? (summary.security.secrets_found?.length || 0) +
+                    (summary.security.dependency_vulnerabilities?.length || 0) +
+                    (summary.security.python_static_findings?.length || 0) +
+                    (summary.security.js_static_findings?.length || 0)
+                  : 0;
+                const jumpToSection = (id) => {
+                  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                };
+                return (
+                  <>
+                    <div className="summary-stats-grid">
+                      <div className="summary-stat-card">
+                        <span className="summary-stat-label">Files Analyzed</span>
+                        <span className="summary-stat-value">{summary.files_analyzed ?? 0}</span>
+                      </div>
+                      <div className="summary-stat-card">
+                        <span className="summary-stat-label">Tech Stack</span>
+                        <span className="summary-stat-value">{summary.tech_stack?.length ?? 0}</span>
+                      </div>
+                      <div className="summary-stat-card">
+                        <span className="summary-stat-label">Key Files</span>
+                        <span className="summary-stat-value">{summary.key_files?.length ?? 0}</span>
+                      </div>
+                      <div className="summary-stat-card">
+                        <span className="summary-stat-label">Security Alerts</span>
+                        <span className={`summary-stat-value ${securityCount > 0 ? 'warn' : 'ok'}`}>
+                          {securityCount}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="summary-jump-bar">
+                      {summary.job_id && (
+                        <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-graph')}>
+                          Code Graph
+                        </button>
+                      )}
+                      {summary.job_id && (
+                        <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-chat')}>
+                          AI Chat
+                        </button>
+                      )}
+                      <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-overview')}>
+                        Overview
+                      </button>
+                      {summary.key_files?.length > 0 && (
+                        <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-key-files')}>
+                          Key Files
+                        </button>
+                      )}
+                      {summary.security && (
+                        <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-security')}>
+                          Security
+                        </button>
+                      )}
+                      {!isHistoryMode && (
+                        <button type="button" className="summary-jump-pill" onClick={() => jumpToSection('sec-directory')}>
+                          Directory
+                        </button>
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
+
+              {summary.job_id && (
+                <div id="sec-graph" className="summary-section">
                   <h2><IconGitBranch /> Code Graph</h2>
-                  <GraphExplorer jobId={summary.job_id} owner={summary.owner} repo={summary.repo} />
+                  <GraphExplorer
+                    jobId={summary.job_id}
+                    owner={summary.owner}
+                    repo={summary.repo}
+                    branch={summary.branch}
+                  />
                 </div>
               )}
 
-              {!isHistoryMode && status === 'success' && summary.job_id && (
-                <div className="summary-section">
+              {status === 'success' && summary.job_id && (
+                <div id="sec-chat" className="summary-section">
                   <h2><IconSparkles /> Ask About This Repo</h2>
-                  <ChatPanel jobId={summary.job_id} />
+                  <ChatPanel
+                    jobId={summary.job_id}
+                    repoContext={isHistoryMode ? summary : null}
+                    onSelectSource={handleSelectFileByPath}
+                  />
                 </div>
               )}
 
-              <div className="summary-section">
+              <div id="sec-overview" className="summary-section">
                 <h2><IconLayers /> Overview</h2>
                 <div className="overview-subsection">
                   <h3 className="overview-subheading">Motive</h3>
@@ -432,7 +759,7 @@ export default function Dashboard() {
               )}
 
               {summary.key_files?.length > 0 && (
-                <div className="summary-section">
+                <div id="sec-key-files" className="summary-section">
                   <h2><IconFolder /> Key Files</h2>
                   <div className="key-files-list">
                     {summary.key_files.map((file, i) => (
@@ -478,7 +805,7 @@ export default function Dashboard() {
                 </div>
               )}
               {summary.security && (
-                <div className="summary-section">
+                <div id="sec-security" className="summary-section">
                   <h2><IconLock /> Security & Dependencies</h2>
                   <p className="summary-text security-summary-line">
                     {summary.security.secrets_found.length} potential secret{summary.security.secrets_found.length === 1 ? '' : 's'} found,{' '}
@@ -597,7 +924,7 @@ export default function Dashboard() {
               )}
 
               {!isHistoryMode && (
-                <div className="summary-section">
+                <div id="sec-directory" className="summary-section">
                   <h2><IconTree /> Interactive Repository Directory</h2>
                   <FileExplorer
                     fileTree={summary.file_tree}
@@ -610,12 +937,6 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {summary.structure && (
-                <details className="summary-section structure-details">
-                  <summary><h2><IconTree /> Raw File Tree Text</h2></summary>
-                  <pre className="structure-tree">{summary.structure}</pre>
-                </details>
-              )}
             </div>
           )}
 

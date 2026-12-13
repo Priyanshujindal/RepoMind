@@ -1,11 +1,11 @@
 """Python parser built on tree-sitter-python."""
 import logging
 
-from tree_sitter import Language, Node, Parser as TSParser
+from tree_sitter import Node, Parser as TSParser
 
 from ..models import ApiRoute, CallEdge, ClassDef, FunctionDef, ImportEdge, ParseResult
 from .base import Parser
-from .ts_utils import find_all, node_text
+from .ts_utils import build_ts_parser, find_all, node_text
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ def _get_ts_parser() -> TSParser:
     global _ts_parser
     if _ts_parser is None:
         import tree_sitter_python as tspy
-        _ts_parser = TSParser(Language(tspy.language()))
+        _ts_parser = build_ts_parser(tspy.language(), "python")
     return _ts_parser
 
 

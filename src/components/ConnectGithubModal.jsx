@@ -1,8 +1,5 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { signInWithPopup, GithubAuthProvider } from 'firebase/auth';
-import { auth, githubProvider } from '../firebase/config';
-import { saveGithubPat } from '../services/api';
+import { connectGithub, saveGithubPat } from '../services/api';
 
 export default function ConnectGithubModal({ onClose, onSuccess }) {
   const [patInput, setPatInput] = useState('');
@@ -15,22 +12,17 @@ export default function ConnectGithubModal({ onClose, onSuccess }) {
     setError('');
 
     try {
-      const result = await signInWithPopup(auth, githubProvider);
-      const credential = GithubAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken;
-      if (!token) {
-        throw new Error('No GitHub access token returned from authentication.');
-      }
-      await saveGithubPat(token);
+      await connectGithub();
       onSuccess();
       onClose();
     } catch (err) {
       console.warn('GitHub OAuth connection failed:', err);
-      if (err.code === 'auth/popup-blocked') {
-        setError('Popup blocked. Please check your browser settings or switch to the "Personal Access Token" tab and paste your GitHub token.');
+      const msg = err.message || 'GitHub connection was cancelled or failed.';
+      if (msg.toLowerCase().includes('popup')) {
+        setError('Popup blocked. Please allow popups or switch to the "Personal Access Token" tab and paste your GitHub token.');
         setActiveTab('pat');
       } else {
-        setError(err.message || 'GitHub connection was cancelled or failed.');
+        setError(msg);
       }
     } finally {
       setLoading(false);
@@ -55,19 +47,13 @@ export default function ConnectGithubModal({ onClose, onSuccess }) {
   }
 
   return (
-    <motion.div
+    <div
       className="modal-backdrop"
       onClick={onClose}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
     >
-      <motion.div
+      <div
         className="modal-content connect-modal"
         onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
       >
         <div className="code-modal-header">
           <div className="code-modal-title">
@@ -143,7 +129,7 @@ export default function ConnectGithubModal({ onClose, onSuccess }) {
             </div>
           )}
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

@@ -17,6 +17,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 import httpx
 import zipfile
 import io
@@ -27,7 +28,7 @@ from ..services.github_service import parse_repo_url
 logger = logging.getLogger(__name__)
 
 
-def clone_repo(repo_url: str, token: Optional[str] = None) -> str:
+def clone_repo(repo_url: str, token: Optional[str] = None, branch: Optional[str] = None) -> str:
     """
     Download a repository zipball and extract it into a temporary directory.
     This replaces GitPython, which requires the 'git' CLI binary to be installed on the OS.
@@ -35,7 +36,11 @@ def clone_repo(repo_url: str, token: Optional[str] = None) -> str:
     owner, repo = parse_repo_url(repo_url)
     tmp_dir = tempfile.mkdtemp(prefix=f"repomind_{repo}_")
     
-    zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
+    if branch and branch.strip():
+        encoded_branch = quote(branch.strip(), safe="/")
+        zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball/{encoded_branch}"
+    else:
+        zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
     
     headers = {
         "Accept": "application/vnd.github+json",

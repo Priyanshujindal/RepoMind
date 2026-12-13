@@ -1,11 +1,11 @@
 """HTML parser built on tree-sitter-html."""
 import logging
 
-from tree_sitter import Language, Node, Parser as TSParser
+from tree_sitter import Node, Parser as TSParser
 
 from ..models import CallEdge, ImportEdge, ParseResult, WebRelation
 from .base import Parser
-from .ts_utils import child_of_type, find_all, node_text
+from .ts_utils import build_ts_parser, child_of_type, find_all, node_text
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,7 @@ def _get_ts_parser() -> TSParser:
     global _ts_parser
     if _ts_parser is None:
         import tree_sitter_html as tshtml
-        _ts_parser = TSParser(Language(tshtml.language()))
+        _ts_parser = build_ts_parser(tshtml.language(), "html")
     return _ts_parser
 
 

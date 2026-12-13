@@ -164,6 +164,8 @@ class GeminiProvider(LLMProvider):
         if not settings.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured")
         self._model = genai.GenerativeModel(settings.GEMINI_MODEL)
+        chat_model_name = settings.GEMINI_CHAT_MODEL or settings.GEMINI_MODEL
+        self._chat_model = genai.GenerativeModel(chat_model_name)
 
     async def summarize(self, owner: str, repo: str, files: list[dict]) -> dict:
         # Reserve part of the context window for the README
@@ -227,7 +229,10 @@ class GeminiProvider(LLMProvider):
             evidence_block=evidence_block or "(no evidence retrieved for this repository)",
             question=question,
         )
-        response = await self._model.generate_content_async(prompt)
+        response = await self._chat_model.generate_content_async(
+            prompt,
+            generation_config={"max_output_tokens": 1024, "temperature": 0.2},
+        )
         return (response.text or "").strip()
 
     async def chat_architecture(self, question: str, evidence_block: str, signals_block: str) -> str:
@@ -236,5 +241,8 @@ class GeminiProvider(LLMProvider):
             evidence_block=evidence_block or "(no evidence retrieved for this repository)",
             question=question,
         )
-        response = await self._model.generate_content_async(prompt)
+        response = await self._chat_model.generate_content_async(
+            prompt,
+            generation_config={"max_output_tokens": 1024, "temperature": 0.2},
+        )
         return (response.text or "").strip()

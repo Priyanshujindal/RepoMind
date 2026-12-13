@@ -38,6 +38,7 @@ async def github_connect(user: dict = Depends(get_current_user)):
         "redirect_uri": settings.GITHUB_REDIRECT_URI,
         "scope": settings.GITHUB_OAUTH_SCOPES,
         "state": state,
+        "prompt": "select_account",
     }
     github_url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
 

@@ -11,6 +11,7 @@ Serves graph data to the frontend explorer:
 import os
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 import networkx as nx
@@ -70,7 +71,6 @@ def _load_graph_or_404(job_id: str) -> nx.MultiDiGraph:
 @router.get("/{job_id}")
 async def get_graph(job_id: str, user=Depends(get_current_user)):
     """Full node-link graph for building the folder tree client-side."""
-    _load_job_or_404(job_id)
     graph = _load_graph_or_404(job_id)
 
     return {
@@ -91,7 +91,6 @@ async def get_cluster_view(job_id: str, path: str = Query(""), user=Depends(get_
     This is what the frontend graph explorer renders, instead of ever
     fetching the full node/edge list.
     """
-    _load_job_or_404(job_id)
     graph = _load_graph_or_404(job_id)
     return build_cluster_view(graph, prefix=path)
 
@@ -103,7 +102,6 @@ async def get_node_detail(job_id: str, path: str = Query(...), user=Depends(get_
     + a compact list of directly connected nodes, for the detail panel
     shown when a user clicks a file in the folder tree.
     """
-    _load_job_or_404(job_id)
     graph = _load_graph_or_404(job_id)
     if path not in graph.nodes:
         raise HTTPException(status_code=404, detail=f"No node for path '{path}'")
@@ -125,27 +123,38 @@ async def get_node_detail(job_id: str, path: str = Query(...), user=Depends(get_
 
 
 @router.get("/{job_id}/file")
-async def get_file_content(job_id: str, path: str = Query(...), user=Depends(get_current_user)):
+async def get_file_content(
+    job_id: str,
+    path: str = Query(...),
+    repo: str | None = Query(None),
+    branch: str | None = Query(None),
+    user=Depends(get_current_user),
+):
     """
     Fetches the raw source of a file for code display. Repos aren't kept
     on disk after processing, so this re-fetches from the GitHub API
     rather than reading local disk - works for both public repos and
     private ones the user has connected.
     """
-    job = _load_job_or_404(job_id)
-    repo_full_name = (job.result or {}).get("repo") if hasattr(job, "result") else None
+    job = job_queue.get_job(job_id)
+    job_result = (job.result or {}) if (job and hasattr(job, "result")) else {}
+    repo_full_name = job_result.get("repo") or repo
+    target_branch = job_result.get("branch") or branch
     if not repo_full_name:
-        raise HTTPException(status_code=500, detail="Job has no associated repo")
+        raise HTTPException(status_code=404, detail="Job not found and no repo provided")
 
     token, _, connected = get_user_github_token(user["uid"])
     headers = {"Accept": "application/vnd.github.raw+json"}
     if connected and token:
         headers["Authorization"] = f"token {token}"  # matches the scheme used elsewhere in github_oauth.py
 
+    encoded_path = quote(path.lstrip("/"), safe="/")
+    params = {"ref": target_branch} if target_branch else None
     async with httpx.AsyncClient() as client:
         res = await client.get(
-            f"https://api.github.com/repos/{repo_full_name}/contents/{path}",
+            f"https://api.github.com/repos/{repo_full_name}/contents/{encoded_path}",
             headers=headers,
+            params=params,
         )
 
     if res.status_code == 404:

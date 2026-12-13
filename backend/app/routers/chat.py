@@ -13,9 +13,11 @@ Both are already redacted before they ever reached the vector store or the
 graph (Task A) — the prompt also carries a second-layer instruction not to
 repeat secret-shaped evidence even so.
 """
+import asyncio
 import logging
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -71,15 +73,20 @@ def _is_architecture_question(question: str) -> bool:
 
 class ChatRequest(BaseModel):
     question: str
+    repo_context: dict | None = None
 
 
-def _load_done_job_or_404(job_id: str):
+def _resolve_job_result(job_id: str, repo_context: dict | None) -> dict:
     job = job_queue.get_job(job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if job.status != JobStatus.DONE or not job.result:
-        raise HTTPException(status_code=409, detail="Analysis for this job isn't complete yet")
-    return job
+    if job is not None:
+        if job.status != JobStatus.DONE or not job.result:
+            raise HTTPException(status_code=409, detail="Analysis for this job isn't complete yet")
+        return job.result
+
+    if repo_context and repo_context.get("owner") and repo_context.get("repo"):
+        return repo_context
+
+    raise HTTPException(status_code=404, detail="Job not found")
 
 
 def _graph_path_for_job(job_id: str) -> Path:
@@ -99,13 +106,18 @@ def _matching_graph_nodes(graph, question: str) -> list[str]:
     return matches
 
 
+@lru_cache(maxsize=32)
+def _load_cached_graph(graph_path_str: str):
+    return load_graph(graph_path_str)
+
+
 def _gather_graph_evidence(job_id: str, question: str) -> list[dict]:
     graph_path = _graph_path_for_job(job_id)
     if not graph_path.exists():
         return []
 
     try:
-        graph = load_graph(str(graph_path))
+        graph = _load_cached_graph(str(graph_path))
     except Exception:
         logger.exception("Failed to load graph for job %s", job_id)
         return []
@@ -175,7 +187,10 @@ def _merge_evidence(semantic_hits: list[dict], graph_hits: list[dict]) -> list[d
     seen_paths: set[str] = set()
 
     for hit in semantic_hits + graph_hits:
-        key = hit["path"] or hit["text"]
+        if hit["chunk_type"].startswith("security") or hit["chunk_type"] == "potential_issue":
+            key = (hit["chunk_type"], hit["path"], hit["text"])
+        else:
+            key = hit["path"] or hit["text"]
         if key in seen_paths:
             continue
         seen_paths.add(key)
@@ -288,28 +303,90 @@ def _format_signals_block(signals: dict) -> str:
     return "\n".join(lines)
 
 
+def _build_security_and_issues_evidence(result: dict) -> list[dict]:
+    """Surface security scan findings, potential issues, and key files in chat evidence."""
+    items: list[dict] = []
+    sec = result.get("security") or {}
+    secrets = sec.get("secrets_found") or []
+    dep_vulns = sec.get("dependency_vulnerabilities") or []
+    py_findings = sec.get("python_static_findings") or []
+    js_findings = sec.get("js_static_findings") or []
+
+    items.append({
+        "path": "",
+        "chunk_type": "security_summary",
+        "text": (
+            f"Security Scan Summary: {len(secrets)} potential secret(s) found, "
+            f"{len(dep_vulns)} vulnerable dependency/dependencies, "
+            f"{len(py_findings)} Python static finding(s), "
+            f"{len(js_findings)} JS static finding(s)."
+        ),
+    })
+
+    for s in secrets[:10]:
+        items.append({
+            "path": s.get("path", ""),
+            "chunk_type": "security_secret",
+            "text": f"Potential secret ({s.get('kind', 'secret')}) at {s.get('path', '')}:{s.get('line', '?')} — {s.get('matched_snippet_redacted', '[REDACTED]')}",
+        })
+
+    for dep in dep_vulns[:10]:
+        vuln_ids = ", ".join(v.get("id", "unknown") for v in (dep.get("vulnerabilities") or []))
+        items.append({
+            "path": "",
+            "chunk_type": "security_dependency",
+            "text": f"Vulnerable dependency: {dep.get('package')}@{dep.get('version')} ({dep.get('ecosystem')}) — {vuln_ids}",
+        })
+
+    for f in py_findings[:10]:
+        items.append({
+            "path": f.get("path", ""),
+            "chunk_type": "security_static",
+            "text": f"Python static finding [{f.get('severity', 'low')}] at {f.get('path', '')}:{f.get('line', '?')} — {f.get('issue', '')}",
+        })
+
+    for f in js_findings[:10]:
+        items.append({
+            "path": f.get("path", ""),
+            "chunk_type": "security_static",
+            "text": f"JS static finding ({f.get('kind', '')}) at {f.get('path', '')}:{f.get('line', '?')} — {f.get('snippet', '')}",
+        })
+
+    for issue in (result.get("potential_issues") or [])[:8]:
+        items.append({
+            "path": issue.get("path", ""),
+            "chunk_type": "potential_issue",
+            "text": f"Potential issue [{issue.get('severity', 'low')}] in {issue.get('path', '')}: {issue.get('issue', '')}",
+        })
+
+    return items
+
+
 @router.post("/{job_id}")
 async def chat(job_id: str, body: ChatRequest, user: dict = Depends(get_current_user)):
     question = (body.question or "").strip()
     if not question:
         raise HTTPException(status_code=400, detail="question is required")
 
-    job = _load_done_job_or_404(job_id)
-    owner = job.result.get("owner")
-    repo = job.result.get("repo")
+    result_data = _resolve_job_result(job_id, body.repo_context)
+    owner = result_data.get("owner")
+    repo = result_data.get("repo")
     if not owner or not repo:
         raise HTTPException(status_code=500, detail="Job result has no associated owner/repo")
 
-    full_file_hits = _gather_full_file_evidence(job.result.get("all_files") or [], question)
-    semantic_hits = _gather_semantic_evidence(owner, repo, question)
-    graph_hits = _gather_graph_evidence(job_id, question)
+    full_file_hits = _gather_full_file_evidence(result_data.get("all_files") or [], question)
+    semantic_hits, graph_hits = await asyncio.gather(
+        asyncio.to_thread(_gather_semantic_evidence, owner, repo, question),
+        asyncio.to_thread(_gather_graph_evidence, job_id, question),
+    )
     
-    # Prepend repository summary details as baseline evidence so the LLM always has overview context
+    # Prepend repository summary & security scan details as baseline evidence
     summary_evidence = [
-        {"path": "", "chunk_type": "summary", "text": f"Motive (why this project exists): {job.result.get('motive', '')}"},
-        {"path": "", "chunk_type": "summary", "text": f"Narrative (how the code is structured): {job.result.get('narrative', '')}"},
-        {"path": "", "chunk_type": "summary", "text": f"Architecture: {job.result.get('architecture', '')}"},
-        {"path": "", "chunk_type": "summary", "text": f"Tech Stack: {', '.join(job.result.get('tech_stack', []))}"},
+        {"path": "", "chunk_type": "summary", "text": f"Motive (why this project exists): {result_data.get('motive', '')}"},
+        {"path": "", "chunk_type": "summary", "text": f"Narrative (how the code is structured): {result_data.get('narrative', '')}"},
+        {"path": "", "chunk_type": "summary", "text": f"Architecture: {result_data.get('architecture', '')}"},
+        {"path": "", "chunk_type": "summary", "text": f"Tech Stack: {', '.join(result_data.get('tech_stack', []))}"},
+        *_build_security_and_issues_evidence(result_data),
     ]
 
     # full_file_hits first: `_merge_evidence` keeps the first occurrence per
@@ -329,7 +406,7 @@ async def chat(job_id: str, body: ChatRequest, user: dict = Depends(get_current_
 
     try:
         if _is_architecture_question(question):
-            signals = _compute_architecture_signals(job_id, job.result)
+            signals = _compute_architecture_signals(job_id, result_data)
             signals_block = _format_signals_block(signals)
             answer = await provider.chat_architecture(question, evidence_block, signals_block)
         else:

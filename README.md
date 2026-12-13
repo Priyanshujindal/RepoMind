@@ -1,20 +1,50 @@
-# React + Vite
+# RepoMind
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+AI-powered GitHub repository intelligence platform for structured codebase summaries, interactive dependency graphs, security scanning, PR/commit diff analysis, and Hybrid RAG chat.
 
-Currently, two official plugins are available:
+Live Demo: https://repomind-three.vercel.app
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
 
-## React Compiler
+- **Repository & Branch Analysis**: Analyze any public or private GitHub repository on any branch, with post-analysis branch switching.
+- **PR & Commit Diff Analyzer**: Paste any GitHub `/pull/<id>` or `/commit/<sha>` URL to summarize changes, flag review risks, and scan diffs for leaked secrets.
+- **Interactive Code Graph**: AST-based parsing (Python, JavaScript/JSX, HTML, CSS) with NetworkX clustering, zoom/pan, node dragging, search, and edge-type filters (`Imports`, `Calls`, `API call`).
+- **Hybrid RAG Chat**: Combines ChromaDB semantic search, graph neighborhood traversal, named-file source lookup, and security scan results.
+- **Security & Dependency Scanner**: Secret scanning with automatic redaction, dependency vulnerability checks, and Python (Bandit) + JS static analysis.
+- **Export & History**: One-click export to **Markdown**, **JSON**, or **PDF**, plus Firestore-backed analysis history with search, sort, and persistent Graph/Chat support.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Tech Stack
 
-## Expanding the Oxlint configuration
+- **Frontend**: React 19, Vite, React Router, Firebase Auth & Firestore
+- **Backend**: FastAPI, Uvicorn, Tree-sitter, NetworkX, ChromaDB, Sentence Transformers, Google Gemini
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Local Setup
 
+### 1. Backend (`http://localhost:8000`)
 
-## live demo
-https://repomind-three.vercel.app
+Recommended Python version: `3.11.8` (see `backend/.python-version`).
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Fill in `backend/.env` (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ENCRYPTION_KEY`, `GEMINI_API_KEY`, `FIREBASE_PROJECT_ID`, `FRONTEND_URL`), then run:
+
+```powershell
+uvicorn app.main:app --reload --port 8000
+```
+
+### 2. Frontend (`http://localhost:5173`)
+
+Copy `.env.example` to `.env` at the project root and fill in your Firebase Web SDK keys, then run:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhost:8000`.

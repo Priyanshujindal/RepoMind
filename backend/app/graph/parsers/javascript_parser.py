@@ -5,11 +5,11 @@ annotations, but it degrades gracefully enough for structure extraction).
 """
 import logging
 
-from tree_sitter import Language, Node, Parser as TSParser
+from tree_sitter import Node, Parser as TSParser
 
 from ..models import ApiCall, CallEdge, ClassDef, FunctionDef, ImportEdge, ParseResult, WebRelation
 from .base import Parser
-from .ts_utils import find_all, node_text
+from .ts_utils import build_ts_parser, find_all, node_text
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ def _get_ts_parser() -> TSParser:
     global _ts_parser
     if _ts_parser is None:
         import tree_sitter_javascript as tsjs
-        _ts_parser = TSParser(Language(tsjs.language()))
+        _ts_parser = build_ts_parser(tsjs.language(), "javascript")
     return _ts_parser
 
 

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .routers import github_oauth, summarize, graph, chat  # graph added here, one clean import
+from .routers import github_oauth, summarize, graph, chat, diff
 
 # ── Logging ────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -38,6 +38,7 @@ app.include_router(github_oauth.router)
 app.include_router(summarize.router)
 app.include_router(graph.router)
 app.include_router(chat.router)
+app.include_router(diff.router)
 
 
 # ── Health Check ───────────────────────────────────────────────────────

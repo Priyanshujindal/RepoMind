@@ -1,5 +1,4 @@
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import Logo from '../components/Logo';
 import SEO from '../components/SEO';
 import {
@@ -12,16 +11,19 @@ import {
 const FEATURE_CARDS = [
   {
     icon: IconSparkles,
+    tag: 'Hybrid RAG',
     title: 'RAG Chat Engine',
     desc: 'Query your repository using Hybrid RAG (Retrieval-Augmented Generation). Combines semantic vector chunks and file-structure graphs to generate accurate, context-grounded answers.',
   },
   {
     icon: IconLayers,
+    tag: 'AST + NetworkX',
     title: 'Graph Explorer',
     desc: 'Map code relationships visually. The graph builder analyzes module imports, class/function invocations, and computes file coupling metrics via NetworkX algorithms.',
   },
   {
     icon: IconLock,
+    tag: 'OSV + Bandit',
     title: 'Vulnerability Scanner',
     desc: 'Automatically scan for hardcoded secrets, check dependencies against the OSV database, and run static analysis (Bandit) to surface structural flaws.',
   },
@@ -46,7 +48,20 @@ const TIMELINE = [
   },
 ];
 
-const TECH_STACK = ['React', 'Vite', 'FastAPI', 'Firestore', 'ChromaDB', 'NetworkX', 'Google Gemini'];
+const TECH_GROUPS = [
+  {
+    label: 'Frontend',
+    items: ['React 19', 'Vite', 'React Router', 'Custom SVG Graph'],
+  },
+  {
+    label: 'Backend & Parsing',
+    items: ['FastAPI', 'Tree-sitter', 'NetworkX', 'Bandit'],
+  },
+  {
+    label: 'AI, Memory & Auth',
+    items: ['Google Gemini', 'ChromaDB', 'Firebase Auth', 'Firestore'],
+  },
+];
 
 export default function About() {
   const navigate = useNavigate();
@@ -60,51 +75,57 @@ export default function About() {
       />
       <div className="dashboard">
       <nav className="dashboard-nav">
-        <Logo size="sm" />
-        <div className="nav-links" style={{ display: 'flex', gap: 'var(--space-md)', alignItems: 'center' }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => navigate('/dashboard')}>
-            Back to Dashboard
+        <div style={{ cursor: 'pointer' }} onClick={() => navigate('/dashboard')}>
+          <Logo size="sm" />
+        </div>
+        <div className="dashboard-user">
+          <button className="nav-pill" onClick={() => navigate('/dashboard')}>
+            Dashboard
+          </button>
+          <button className="nav-pill" onClick={() => navigate('/history')}>
+            History
+          </button>
+          <button className="nav-pill active" onClick={() => navigate('/about')}>
+            About
           </button>
         </div>
       </nav>
 
       <div className="dashboard-content">
         <div className="dashboard-main about-page">
-          <motion.div
-            className="about-hero"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <div className="about-badge">🤖 Powered by Advanced AI</div>
+          <div className="about-hero">
+            <div className="about-badge">AI Codebase Intelligence</div>
             <h1>About <em>RepoMind</em></h1>
             <p>
-              A next-generation codebase intelligence system providing structured breakdowns, dependency mapping, security scanning, and context-aware chat.
+              A next-generation codebase intelligence system providing structured breakdowns, interactive dependency graphs, security scanning, and context-aware chat.
             </p>
-          </motion.div>
+            <div className="about-hero-actions">
+              <button className="btn btn-primary" onClick={() => navigate('/dashboard')}>
+                Analyze a Repository
+              </button>
+              <button className="btn btn-secondary" onClick={() => navigate('/history')}>
+                View History
+              </button>
+            </div>
+          </div>
 
           <div className="about-feature-grid">
-            {FEATURE_CARDS.map(({ icon: Icon, title, desc }, i) => (
-              <motion.div
+            {FEATURE_CARDS.map(({ icon: Icon, tag, title, desc }) => (
+              <div
                 key={title}
                 className="summary-section about-feature-card"
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay: 0.1 + i * 0.08, ease: [0.16, 1, 0.3, 1] }}
               >
-                <div className="about-feature-icon"><Icon /></div>
+                <div className="about-feature-top">
+                  <div className="about-feature-icon"><Icon /></div>
+                  <span className="about-feature-tag">{tag}</span>
+                </div>
                 <h2>{title}</h2>
                 <p className="summary-text" style={{ fontSize: '0.9rem', margin: 0 }}>{desc}</p>
-              </motion.div>
+              </div>
             ))}
           </div>
 
-          <motion.div
-            className="summary-section about-how-it-works"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          >
+          <div className="summary-section about-how-it-works">
             <h2><IconCode /> How it Works</h2>
             <div className="about-timeline">
               {TIMELINE.map((step) => (
@@ -115,21 +136,23 @@ export default function About() {
                 </div>
               ))}
             </div>
-          </motion.div>
+          </div>
 
-          <motion.div
-            className="summary-section about-stack"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <h2>The Tech Stack</h2>
-            <div className="about-stack-tags">
-              {TECH_STACK.map((tech) => (
-                <span key={tech} className="tech-tag">{tech}</span>
+          <div className="summary-section about-stack">
+            <h2><IconLayers /> The Tech Stack</h2>
+            <div className="about-stack-grid">
+              {TECH_GROUPS.map((group) => (
+                <div className="about-stack-group" key={group.label}>
+                  <h3>{group.label}</h3>
+                  <div className="about-stack-tags">
+                    {group.items.map((tech) => (
+                      <span key={tech} className="tech-tag">{tech}</span>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
-          </motion.div>
+          </div>
         </div>
       </div>
     </div>

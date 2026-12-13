@@ -8,7 +8,6 @@
  */
 import {
   collection,
-  addDoc,
   getDocs,
   deleteDoc,
   doc,
@@ -16,7 +15,6 @@ import {
   query,
   orderBy,
   serverTimestamp,
-  where,
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 
@@ -56,6 +54,7 @@ export async function saveAnalysis(userId, summary, repoUrl) {
       fileTree: summary.file_tree || [],
       structure: summary.structure || '',
       jobId: summary.job_id || '',
+      branch: summary.branch || '',
       analyzedAt: serverTimestamp(),
     };
 

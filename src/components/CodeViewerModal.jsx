@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { motion } from 'framer-motion';
 
 export default function CodeViewerModal({ file, owner, repo, onClose }) {
   const [copied, setCopied] = useState(false);
@@ -16,19 +15,13 @@ export default function CodeViewerModal({ file, owner, repo, onClose }) {
   }
 
   return (
-    <motion.div
+    <div
       className="modal-backdrop"
       onClick={onClose}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
     >
-      <motion.div
+      <div
         className="modal-content code-modal"
         onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
       >
         <div className="code-modal-header">
           <div className="code-modal-title">
@@ -82,7 +75,7 @@ export default function CodeViewerModal({ file, owner, repo, onClose }) {
             </div>
           )}
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

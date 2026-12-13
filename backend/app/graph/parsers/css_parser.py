@@ -6,11 +6,11 @@ extraction (class/id names targeted by rules).
 """
 import logging
 
-from tree_sitter import Language, Node, Parser as TSParser
+from tree_sitter import Node, Parser as TSParser
 
 from ..models import ParseResult, WebRelation
 from .base import Parser
-from .ts_utils import child_of_type, find_all, node_text
+from .ts_utils import build_ts_parser, child_of_type, find_all, node_text
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ def _get_ts_parser() -> TSParser:
     global _ts_parser
     if _ts_parser is None:
         import tree_sitter_css as tscss
-        _ts_parser = TSParser(Language(tscss.language()))
+        _ts_parser = build_ts_parser(tscss.language(), "css")
     return _ts_parser
 
 

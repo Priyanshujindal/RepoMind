@@ -158,12 +158,25 @@ export function connectGithub() {
  * 'done' or 'error'. onProgress (optional) is called with the raw
  * status string on each poll, useful for updating a loading message.
  */
-export async function summarizeRepo(repoUrl, onProgress) {
+export async function getRepoBranches(repoUrl) {
   const headers = await getAuthHeaders();
+  const resp = await fetch(
+    `${API_BASE}/branches?repo_url=${encodeURIComponent(repoUrl)}`,
+    { headers }
+  );
+  if (!resp.ok) {
+    return { default_branch: null, branches: [] };
+  }
+  return resp.json();
+}
+
+export async function summarizeRepo(repoUrl, onProgress, branch = null) {
+  const headers = await getAuthHeaders();
+  const payload = branch ? { repo_url: repoUrl, branch } : { repo_url: repoUrl };
   const resp = await fetch(`${API_BASE}/summarize`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ repo_url: repoUrl }),
+    body: JSON.stringify(payload),
   });
 
   if (!resp.ok) {
@@ -258,9 +271,12 @@ export async function getGraphCluster(jobId, path = '') {
  * @param {string} jobId
  * @param {string} path
  */
-export async function getGraphFile(jobId, path) {
+export async function getGraphFile(jobId, path, repo = null, branch = null) {
   const headers = await getAuthHeaders();
-  const resp = await fetch(`${API_BASE}/graph/${jobId}/file?path=${encodeURIComponent(path)}`, { headers });
+  const params = new URLSearchParams({ path });
+  if (repo) params.set('repo', repo);
+  if (branch) params.set('branch', branch);
+  const resp = await fetch(`${API_BASE}/graph/${jobId}/file?${params.toString()}`, { headers });
   if (!resp.ok) {
     const error = await resp.json().catch(() => ({ detail: 'Failed to load file content' }));
     throw new Error(error.detail || 'Failed to load file content');
@@ -274,16 +290,31 @@ export async function getGraphFile(jobId, path) {
  * @param {string} question
  * @returns {Promise<{answer: string, sources: {path: string, chunk_type: string}[]}>}
  */
-export async function sendChatMessage(jobId, question) {
+export async function sendChatMessage(jobId, question, repoContext = null) {
   const headers = await getAuthHeaders();
+  const payload = repoContext ? { question, repo_context: repoContext } : { question };
   const resp = await fetch(`${API_BASE}/chat/${jobId}`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ question }),
+    body: JSON.stringify(payload),
   });
   if (!resp.ok) {
     const error = await resp.json().catch(() => ({ detail: 'Failed to get a chat response' }));
     throw new Error(error.detail || 'Failed to get a chat response');
+  }
+  return resp.json();
+}
+
+export async function analyzeDiff(url) {
+  const headers = await getAuthHeaders();
+  const resp = await fetch(`${API_BASE}/analyze-diff`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ url }),
+  });
+  if (!resp.ok) {
+    const error = await resp.json().catch(() => ({ detail: 'Failed to analyze diff' }));
+    throw new Error(error.detail || 'Failed to analyze diff');
   }
   return resp.json();
 }

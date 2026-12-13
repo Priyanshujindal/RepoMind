@@ -98,3 +98,35 @@ async def check_repo_with_token(owner: str, repo: str, token: str) -> str:
         return "not_found"
 
 
+async def list_repo_branches(owner: str, repo: str, token: str | None = None) -> dict:
+    """Fetch default branch and branch list for a GitHub repository."""
+    headers = {"Accept": "application/vnd.github.v3+json"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+
+    async with httpx.AsyncClient() as client:
+        repo_resp = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}",
+            headers=headers,
+            follow_redirects=True,
+        )
+        if repo_resp.status_code != 200:
+            return {"default_branch": None, "branches": []}
+
+        default_branch = repo_resp.json().get("default_branch")
+        branches_resp = await client.get(
+            f"https://api.github.com/repos/{owner}/{repo}/branches?per_page=100",
+            headers=headers,
+            follow_redirects=True,
+        )
+
+    branches = []
+    if branches_resp.status_code == 200:
+        branches = [b.get("name") for b in branches_resp.json() if b.get("name")]
+
+    if default_branch and default_branch in branches:
+        branches = [default_branch] + [b for b in branches if b != default_branch]
+
+    return {"default_branch": default_branch, "branches": branches}
+
+
