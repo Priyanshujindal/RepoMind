@@ -62,7 +62,7 @@ export default function Signup() {
       'auth/operation-not-allowed':
         'This sign-in provider is not enabled in Firebase Authentication.',
     };
-    return messages[code] || 'An unexpected error occurred. Please try again.';
+    return messages[code] || `Authentication error (${code || 'unknown'}). Please try again.`;
   }
 
   async function handleSubmit(e) {

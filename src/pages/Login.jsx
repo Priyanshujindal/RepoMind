@@ -29,7 +29,8 @@ export default function Login() {
   } = useAuth();
   const navigate = useNavigate();
 
-  function getFirebaseErrorMessage(code) {
+  function getFirebaseErrorMessage(err) {
+    const code = err?.code;
     const messages = {
       'auth/invalid-email': 'Please enter a valid email address.',
       'auth/user-disabled': 'This account has been disabled.',
@@ -46,7 +47,7 @@ export default function Login() {
       'auth/operation-not-allowed':
         'This sign-in provider is not enabled in Firebase Authentication.',
     };
-    return messages[code] || 'An unexpected error occurred. Please try again.';
+    return messages[code] || err?.message || `Authentication error (${code || 'unknown'}). Please try again.`;
   }
 
   async function handleSubmit(e) {
@@ -58,7 +59,7 @@ export default function Login() {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(getFirebaseErrorMessage(err.code));
+      setError(getFirebaseErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -81,7 +82,7 @@ export default function Login() {
           setError(redirectErr.message || 'Redirect failed.');
         }
       } else {
-        setError(getFirebaseErrorMessage(err.code));
+        setError(getFirebaseErrorMessage(err));
       }
     } finally {
       setGithubLoading(false);
@@ -105,7 +106,7 @@ export default function Login() {
           setError(redirectErr.message || 'Redirect failed.');
         }
       } else {
-        setError(getFirebaseErrorMessage(err.code));
+        setError(getFirebaseErrorMessage(err));
       }
     } finally {
       setGoogleLoading(false);
