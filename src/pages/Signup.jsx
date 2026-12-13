@@ -57,6 +57,10 @@ export default function Signup() {
       'auth/popup-blocked': 'Sign-in popup was blocked by your browser. Redirecting you...',
       'auth/account-exists-with-different-credential':
         'An account already exists with this email using a different sign-in method.',
+      'auth/unauthorized-domain':
+        'This domain is not authorized in Firebase. Add it under Authentication → Settings → Authorized domains.',
+      'auth/operation-not-allowed':
+        'This sign-in provider is not enabled in Firebase Authentication.',
     };
     return messages[code] || 'An unexpected error occurred. Please try again.';
   }
