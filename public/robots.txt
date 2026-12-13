@@ -1,0 +1,16 @@
+# robots.txt for RepoMind
+# Allow all crawlers to access the site
+User-agent: *
+Allow: /
+
+# Disallow authentication and private routes
+Disallow: /login
+Disallow: /signup
+Disallow: /dashboard
+Disallow: /history
+
+# Allow sitemap
+Sitemap: https://repomind-three.vercel.app/sitemap.xml
+
+# Crawl-delay (optional, adjust based on server capacity)
+Crawl-delay: 1

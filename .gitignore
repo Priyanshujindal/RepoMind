@@ -1,0 +1,45 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+
+# Secrets — never track real env files or local credential stores
+.env
+*.env
+!.env.example
+backend/user_tokens.json
+backend/.fallback_encryption_key*
+firebase-service-account.json
+
+# Python & backend runtime artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.chroma/
+graph_output/
+
+# Deployment local metadata
+.vercel/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
