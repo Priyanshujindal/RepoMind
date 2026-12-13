@@ -43,3 +43,4 @@ graph_output/
 *.njsproj
 *.sln
 *.sw?
+.vercel

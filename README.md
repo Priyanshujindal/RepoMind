@@ -4,7 +4,7 @@ AI-powered GitHub repository intelligence platform for structured codebase summa
 
 Live Demo: https://repomind-three.vercel.app
 
-## Features
+## Feature
 
 - **Repository & Branch Analysis**: Analyze any public or private GitHub repository on any branch, with post-analysis branch switching.
 - **PR & Commit Diff Analyzer**: Paste any GitHub `/pull/<id>` or `/commit/<sha>` URL to summarize changes, flag review risks, and scan diffs for leaked secrets.
