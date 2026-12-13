@@ -1,6 +1,6 @@
 import { auth } from '../firebase/config';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const API_BASE = (import.meta.env.VITE_API_URL || '/api').trim().replace(/\/+$/, '');
 
 /**
  * Get the current Firebase user's ID token for backend authentication.
@@ -98,16 +98,31 @@ export function connectGithub() {
         const headers = await getAuthHeaders();
 
         // Get the GitHub OAuth redirect URL from the backend
-        const resp = await fetch(`${API_BASE}/auth/github/connect`, { headers });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 25000);
+        let resp;
+        try {
+          resp = await fetch(`${API_BASE}/auth/github/connect`, {
+            headers,
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeoutId);
+        }
+
         if (!resp.ok) {
           popup.close();
           const errData = await resp.json().catch(() => ({ detail: 'Failed to start GitHub connection' }));
           throw new Error(errData.detail || 'Failed to start GitHub connection');
         }
         const { redirect_url } = await resp.json();
+        if (!redirect_url) {
+          popup.close();
+          throw new Error('Backend did not return a GitHub OAuth URL.');
+        }
 
         // Update popup location to redirect to GitHub
-        popup.location.href = redirect_url;
+        popup.location.replace(redirect_url);
 
         // Listen for the postMessage from the callback page
         function handleMessage(event) {
