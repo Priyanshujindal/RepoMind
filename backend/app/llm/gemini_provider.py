@@ -159,6 +159,26 @@ def _chunk_files(files: list[dict], max_chars: int) -> str:
     return "".join(parts)
 
 
+def _extract_gemini_text(response) -> str:
+    """Safely extract text from single- or multi-part Gemini responses."""
+    parts_text: list[str] = []
+    candidates = getattr(response, "candidates", None) or []
+    if candidates:
+        content = getattr(candidates[0], "content", None)
+        for part in (getattr(content, "parts", None) or []):
+            if getattr(part, "thought", False):
+                continue
+            txt = getattr(part, "text", None)
+            if txt:
+                parts_text.append(txt)
+    if parts_text:
+        return "\n".join(parts_text).strip()
+    try:
+        return (response.text or "").strip()
+    except Exception:
+        return ""
+
+
 class GeminiProvider(LLMProvider):
     def __init__(self):
         if not settings.GEMINI_API_KEY:
@@ -194,7 +214,7 @@ class GeminiProvider(LLMProvider):
         )
 
         response = await self._model.generate_content_async(prompt)
-        text = (response.text or "").strip()
+        text = _extract_gemini_text(response)
 
         # Strip markdown code fences if Gemini added them
         if text.startswith("```"):
@@ -233,7 +253,7 @@ class GeminiProvider(LLMProvider):
             prompt,
             generation_config={"max_output_tokens": 1024, "temperature": 0.2},
         )
-        return (response.text or "").strip()
+        return _extract_gemini_text(response)
 
     async def chat_architecture(self, question: str, evidence_block: str, signals_block: str) -> str:
         prompt = _ARCHITECTURE_PROMPT.format(
@@ -245,4 +265,4 @@ class GeminiProvider(LLMProvider):
             prompt,
             generation_config={"max_output_tokens": 1024, "temperature": 0.2},
         )
-        return (response.text or "").strip()
+        return _extract_gemini_text(response)

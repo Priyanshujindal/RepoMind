@@ -35,6 +35,26 @@ def _parse_diff_url(url: str) -> tuple[str, str, str, str]:
     raise ValueError("URL must be a GitHub Pull Request (/pull/123) or Commit (/commit/<sha>) URL.")
 
 
+def _extract_gemini_text(response) -> str:
+    """Safely extract text from single- or multi-part Gemini responses."""
+    parts_text: list[str] = []
+    candidates = getattr(response, "candidates", None) or []
+    if candidates:
+        content = getattr(candidates[0], "content", None)
+        for part in (getattr(content, "parts", None) or []):
+            if getattr(part, "thought", False):
+                continue
+            txt = getattr(part, "text", None)
+            if txt:
+                parts_text.append(txt)
+    if parts_text:
+        return "\n".join(parts_text).strip()
+    try:
+        return (response.text or "").strip()
+    except Exception:
+        return ""
+
+
 async def _summarize_diff_with_llm(kind: str, owner: str, repo: str, title: str, files: list[dict]) -> dict:
     if not settings.GEMINI_API_KEY:
         return {
@@ -70,9 +90,9 @@ Respond with ONLY a valid JSON object (no markdown fences) with these exact keys
         model = genai.GenerativeModel(settings.GEMINI_MODEL)
         resp = await model.generate_content_async(
             prompt,
-            generation_config={"max_output_tokens": 800, "temperature": 0.2},
+            generation_config={"max_output_tokens": 2048, "temperature": 0.2},
         )
-        text = (resp.text or "").strip()
+        text = _extract_gemini_text(resp)
         if text.startswith("```"):
             text = text.split("```")[1]
             if text.startswith("json"):
