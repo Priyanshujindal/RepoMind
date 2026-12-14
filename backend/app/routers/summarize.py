@@ -245,16 +245,17 @@ async def summarize_repo(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    visibility = await check_repo_visibility(owner, repo)
-    token = None
+    stored_token, _, connected = get_user_github_token(user["uid"])
+    active_token = stored_token if connected and stored_token else None
+
+    visibility = await check_repo_visibility(owner, repo, token=active_token)
+    token = active_token
 
     if visibility == "public":
         logger.info(f"Public repo: {owner}/{repo}")
     else:
         logger.info(f"Repo {owner}/{repo} is {visibility}, checking for user's GitHub token")
-        token, _, connected = get_user_github_token(user["uid"])
-
-        if not token or not connected:
+        if not token:
             return {
                 "error": "private_repo",
                 "message": "This repository is private or not found. Connect your GitHub account or enter a GitHub Personal Access Token (PAT) to analyze private repositories.",

@@ -52,6 +52,15 @@ def clone_repo(repo_url: str, token: Optional[str] = None, branch: Optional[str]
     try:
         with httpx.Client(follow_redirects=True) as client:
             resp = client.get(zip_url, headers=headers, timeout=60.0)
+            if resp.status_code != 200 and not token:
+                # Fallback to codeload archive URL for public repos if API zipball is rate-limited
+                if branch and branch.strip():
+                    encoded_branch = quote(branch.strip(), safe="/")
+                    fallback_url = f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{encoded_branch}"
+                else:
+                    fallback_url = f"https://codeload.github.com/{owner}/{repo}/zip/HEAD"
+                logger.warning(f"GitHub ZIP API returned {resp.status_code}; trying codeload fallback")
+                resp = client.get(fallback_url, timeout=60.0)
             if resp.status_code != 200:
                 logger.error(f"GitHub ZIP API returned status {resp.status_code}")
                 raise RuntimeError("Failed to fetch repository zip archive from GitHub.")
